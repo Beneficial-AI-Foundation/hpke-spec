@@ -171,7 +171,8 @@ fn setup_s(
     .unwrap()
 }
 
-fn kat(tests: Vec<HpkeTestVector>) {
+fn kat(tests: Vec<HpkeTestVector>) -> usize {
+    let selected = std::cell::Cell::new(0usize);
     tests.iter().for_each(|test| {
         let mode = mode(test.mode);
         let kem_id = kem(test.kem_id);
@@ -212,6 +213,7 @@ fn kat(tests: Vec<HpkeTestVector>) {
             "Testing mode {:?} with ciphersuite {:?}_{:?}_{:?}",
             mode, kem_id, kdf_id, aead_id
         );
+        selected.set(selected.get() + 1);
 
         // Set up sender and receiver.
         let pk_rm = HpkePublicKey::from_hex(&test.pkRm);
@@ -340,32 +342,37 @@ fn kat(tests: Vec<HpkeTestVector>) {
             receiver_context = new_receiver_context;
             assert_secret_seq_eq!(ptxt_out, ptxt, U8);
 
-            // Test single-shot API self-test
-            // XXX: SLOW! 🐢
-            // let ct = HpkeSeal(
-            //     config,
-            //     &pk_rm,
-            //     &info,
-            //     &aad,
-            //     &ptxt,
-            //     psk.map(|v| v.clone()),
-            //     psk_id.map(|v| v.clone()),
-            //     sk_sm.map(|v| v.clone()),
-            //     ikm_e.clone(),
-            // )
-            // .unwrap();
-            // let ptxt_out = HpkeOpen(
-            //     config,
-            //     &ct,
-            //     &sk_rm,
-            //     &info,
-            //     &aad,
-            //     psk.map(|v| v.clone()),
-            //     psk_id.map(|v| v.clone()),
-            //     pk_sm.map(|v| v.clone()),
-            // )
-            // .unwrap();
-            // assert_eq!(ptxt_out, ptxt);
+            // Single-shot API against the first vector ciphertext. The
+            // single-shot functions use sequence number 0, so only the first
+            // encryption of each vector applies.
+            if _i == 0 {
+                let HPKECiphertext(ss_enc, ss_ct) = HpkeSeal(
+                    config,
+                    &pk_r,
+                    &info,
+                    &aad,
+                    &ptxt,
+                    psk.map(|v| v.clone()),
+                    psk_id.map(|v| v.clone()),
+                    sk_sm.map(|v| v.clone()),
+                    ikm_e.clone(),
+                )
+                .unwrap();
+                assert_secret_seq_eq!(ss_enc, ByteSeq::from_hex(&test.enc), U8);
+                assert_secret_seq_eq!(ss_ct, ctxt_kat, U8);
+                let ss_pt = HpkeOpen(
+                    config,
+                    &HPKECiphertext(ss_enc, ss_ct),
+                    &sk_rm,
+                    &info,
+                    &aad,
+                    psk.map(|v| v.clone()),
+                    psk_id.map(|v| v.clone()),
+                    pk_sm.map(|v| DeserializePublicKey(kem_id, v).unwrap()),
+                )
+                .unwrap();
+                assert_secret_seq_eq!(ss_pt, ptxt, U8);
+            }
 
             // Test KAT receiver context open
             let (ptxt_out, new_receiver_context_kat) =
@@ -386,6 +393,7 @@ fn kat(tests: Vec<HpkeTestVector>) {
             assert_eq!(export_value, exported_secret);
         }
     });
+    selected.get()
 }
 
 #[test]
@@ -402,7 +410,13 @@ fn test_kat() {
     };
 
     let now = Instant::now();
-    kat(tests.clone());
+    let selected = kat(tests.clone());
+    // 24 of the 128 vectors: four modes, X25519 and P-256, HKDF-SHA256, and
+    // AES-128-GCM, ChaCha20-Poly1305 or export-only. Off x86-64, AES is skipped.
+    #[cfg(target_arch = "x86_64")]
+    assert_eq!(selected, 24);
+    #[cfg(not(target_arch = "x86_64"))]
+    assert_eq!(selected, 16);
     let time = now.elapsed();
     println!("Test vectors with Rust Crypto took: {}s", time.as_secs());
 }
