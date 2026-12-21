@@ -4,5 +4,5 @@ version = "0.1.0"
 edition = "2021"
 
 [dependencies]
-hacspec-lib = { git = "https://github.com/hacspec/hacspec", package = "hacspec-lib" }
+hacspec-lib = { git = "https://github.com/hacspec/hacspec", rev = "476eed67bf90660c6b35fce0159e23a108a7bcd6", package = "hacspec-lib" }
 evercrypt = "0.0.10"
