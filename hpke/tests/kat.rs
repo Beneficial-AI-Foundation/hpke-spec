@@ -187,7 +187,10 @@ fn kat(tests: Vec<HpkeTestVector>) {
             return;
         }
 
-        if !(aead_id == AEAD::ChaCha20Poly1305 || aead_id == AEAD::AES_128_GCM) {
+        if !(aead_id == AEAD::ChaCha20Poly1305
+            || aead_id == AEAD::AES_128_GCM
+            || aead_id == AEAD::Export_only)
+        {
             println!(
                 " > Only ChaCha20Poly1305 and Aes128Gcm implemented ({:?})",
                 aead_id
