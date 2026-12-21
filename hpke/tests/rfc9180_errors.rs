@@ -88,3 +88,73 @@ fn export_only_context_cannot_seal_or_open() {
         Err(HpkeError::UnsupportedAlgorithm)
     ));
 }
+
+/// In PSK mode, a missing PSK together with a missing PSK id is a `MissingPsk`
+/// error, not a panic.
+#[test]
+fn missing_psk_is_an_error() {
+    use hpke_kdf::KDF;
+    use hpke_kem::*;
+    let kem = KEM::DHKEM_X25519_HKDF_SHA256;
+    let config = HPKEConfig(Mode::mode_psk, kem, KDF::HKDF_SHA256, AEAD::ChaCha20Poly1305);
+    let ikm = ByteSeq::from_hex("93c7c22beb0f44ae5582c9197f4d7ec3");
+    let rand = ByteSeq::from_hex("53dd33701a0486b1a3630e82b20eabf9");
+    let (_sk, pk) = DeriveKeyPair(kem, &ikm).expect("key pair");
+    let empty = ByteSeq::new(0);
+    assert!(matches!(
+        HpkeSeal(config, &pk, &empty, &empty, &empty, None, None, None, rand),
+        Err(HpkeError::MissingPsk)
+    ));
+}
+
+/// In PSK mode, a PSK without a PSK id, or a PSK id without a PSK, is an
+/// `InconsistentPskInputs` error, not a panic.
+#[test]
+fn missing_psk_id_or_psk_alone_is_inconsistent() {
+    use hpke_kdf::KDF;
+    use hpke_kem::*;
+    let kem = KEM::DHKEM_X25519_HKDF_SHA256;
+    let config = HPKEConfig(Mode::mode_psk, kem, KDF::HKDF_SHA256, AEAD::ChaCha20Poly1305);
+    let ikm = ByteSeq::from_hex("93c7c22beb0f44ae5582c9197f4d7ec3");
+    let rand = ByteSeq::from_hex("53dd33701a0486b1a3630e82b20eabf9");
+    let (_sk, pk) = DeriveKeyPair(kem, &ikm).expect("key pair");
+    let empty = ByteSeq::new(0);
+    let value = ByteSeq::from_hex("0102");
+    assert!(matches!(
+        HpkeSeal(config, &pk, &empty, &empty, &empty, Some(value.clone()), None, None, rand.clone()),
+        Err(HpkeError::InconsistentPskInputs)
+    ));
+    assert!(matches!(
+        HpkeSeal(config, &pk, &empty, &empty, &empty, None, Some(value), None, rand),
+        Err(HpkeError::InconsistentPskInputs)
+    ));
+}
+
+/// In auth mode, a missing sender key is a `ValidationError` from `DH`, not a
+/// panic and not a ciphertext. A missing key becomes the empty byte string,
+/// and `DH` rejects a private key that is not `Nsk` bytes long and, for
+/// X25519, a public key that is not `Npk` bytes long.
+#[test]
+fn missing_sender_key_is_a_validation_error() {
+    use hpke_kdf::KDF;
+    use hpke_kem::*;
+    let ikm = ByteSeq::from_hex("93c7c22beb0f44ae5582c9197f4d7ec3a1b2c3d4e5f60718293a4b5c6d7e8f90");
+    let ikm_s = ByteSeq::from_hex("0f1e2d3c4b5a69788796a5b4c3d2e1f00112233445566778899aabbccddeeff0");
+    let rand = ByteSeq::from_hex("53dd33701a0486b1a3630e82b20eabf953dd33701a0486b1a3630e82b20eabf9");
+    let empty = ByteSeq::new(0);
+    for kem in [KEM::DHKEM_X25519_HKDF_SHA256, KEM::DHKEM_P256_HKDF_SHA256] {
+        let config = HPKEConfig(Mode::mode_auth, kem, KDF::HKDF_SHA256, AEAD::ChaCha20Poly1305);
+        let (sk_r, pk_r) = DeriveKeyPair(kem, &ikm).expect("key pair");
+        let (sk_s, _pk_s) = DeriveKeyPair(kem, &ikm_s).expect("key pair");
+        assert!(matches!(
+            HpkeSeal(config, &pk_r, &empty, &empty, &empty, None, None, None, rand.clone()),
+            Err(HpkeError::ValidationError)
+        ));
+        let ctxt = HpkeSeal(config, &pk_r, &empty, &empty, &empty, None, None, Some(sk_s), rand.clone())
+            .expect("seal");
+        assert!(matches!(
+            HpkeOpen(config, &ctxt, &sk_r, &empty, &empty, None, None, None),
+            Err(HpkeError::ValidationError)
+        ));
+    }
+}

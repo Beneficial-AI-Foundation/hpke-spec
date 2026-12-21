@@ -265,13 +265,24 @@ fn all_zero(x: &ByteSeq) -> bool {
 /// [`ValidationError`](`HpkeError::ValidationError`) as described in
 /// [validation](#validation-of-inputs-and-outputs).
 ///
-/// For X25519 and X448, the function raises a `ValidationError` when the
-/// output is the all-zero value (RFC 9180, section 7.1.4). Both the sender
-/// and the recipient check.
+/// The function also raises a `ValidationError` in these cases:
+///
+/// - `sk` is not `Nsk` bytes long, for any KEM. `Nsk` is the length in bytes
+///   of an encoded private key (RFC 9180, section 7.1).
+/// - `pk` is not `Npk` bytes long, for X25519 and X448.
+/// - The output is the all-zero value, for X25519 and X448 (RFC 9180,
+///   section 7.1.4). Encap and Decap both call `DH`, so the sender and the
+///   recipient both check.
+///
+/// The crypto library has no X448 implementation. For X448, `ecdh` returns
+/// an error, so this function returns a `ValidationError` for every input.
 pub fn DH(alg: KEM, sk: &PrivateKey, pk: &PublicKey) -> Result<SharedSecret, HpkeError> {
-    if is_x_curve(alg) && (sk.len() != Nsk(alg) || pk.len() != Npk(alg)) {
-        // RFC 9180, section 7.1: X25519 and X448 keys have exactly Nsk and
-        // Npk bytes. The crypto library panics on other lengths.
+    if sk.len() != Nsk(alg) || (is_x_curve(alg) && pk.len() != Npk(alg)) {
+        // The crypto library does not check these lengths. Its X25519 code
+        // panics on a key longer than 32 bytes. On a shorter key, it panics
+        // in a debug build and pads the key with zero bytes in a release
+        // build. Its P-256 code accepts a shorter private key, for example
+        // an empty one, and panics on a key longer than 32 bytes.
         HpkeByteSeqResult::Err(HpkeError::ValidationError)
     } else {
         match ecdh(&kem_to_named_group(alg), sk, pk) {

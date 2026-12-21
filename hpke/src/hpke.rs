@@ -824,6 +824,16 @@ pub fn Context_Export(
 
 // === Single-Shot API ===
 
+/// Return the byte string in `x`, or the empty byte string if `x` is `None`.
+/// The single-shot functions use it for the optional PSK, PSK id and sender
+/// key, so that a missing value reaches the checks of the setup functions.
+fn or_empty(x: Option<ByteSeq>) -> ByteSeq {
+    match x {
+        Option::<ByteSeq>::Some(v) => v,
+        Option::<ByteSeq>::None => ByteSeq::new(0),
+    }
+}
+
 /// ## Encryption
 ///
 /// In many cases, applications encrypt only a single message to a recipient's
@@ -860,18 +870,18 @@ pub fn HpkeSeal(
             config,
             pkR,
             info,
-            &psk.unwrap(),
-            &psk_id.unwrap(),
+            &or_empty(psk),
+            &or_empty(psk_id),
             randomness,
         ),
-        Mode::mode_auth => SetupAuthS(config, pkR, info, &skS.unwrap(), randomness),
+        Mode::mode_auth => SetupAuthS(config, pkR, info, &or_empty(skS), randomness),
         Mode::mode_auth_psk => SetupAuthPSKS(
             config,
             pkR,
             info,
-            &psk.unwrap(),
-            &psk_id.unwrap(),
-            &skS.unwrap(),
+            &or_empty(psk),
+            &or_empty(psk_id),
+            &or_empty(skS),
             randomness,
         ),
     }?;
@@ -905,16 +915,16 @@ pub fn HpkeOpen(
 
     let (key, nonce, _, _) = match mode {
         Mode::mode_base => SetupBaseR(config, enc, skR, info),
-        Mode::mode_psk => SetupPSKR(config, enc, skR, info, &psk.unwrap(), &psk_id.unwrap()),
-        Mode::mode_auth => SetupAuthR(config, enc, skR, info, &pkS.unwrap()),
+        Mode::mode_psk => SetupPSKR(config, enc, skR, info, &or_empty(psk), &or_empty(psk_id)),
+        Mode::mode_auth => SetupAuthR(config, enc, skR, info, &or_empty(pkS)),
         Mode::mode_auth_psk => SetupAuthPSKR(
             config,
             enc,
             skR,
             info,
-            &psk.unwrap(),
-            &psk_id.unwrap(),
-            &pkS.unwrap(),
+            &or_empty(psk),
+            &or_empty(psk_id),
+            &or_empty(pkS),
         ),
     }?;
 
@@ -948,18 +958,18 @@ pub fn SendExport(
             config,
             pkR,
             info,
-            &psk.unwrap(),
-            &psk_id.unwrap(),
+            &or_empty(psk),
+            &or_empty(psk_id),
             randomness,
         ),
-        Mode::mode_auth => SetupAuthS(config, pkR, info, &skS.unwrap(), randomness),
+        Mode::mode_auth => SetupAuthS(config, pkR, info, &or_empty(skS), randomness),
         Mode::mode_auth_psk => SetupAuthPSKS(
             config,
             pkR,
             info,
-            &psk.unwrap(),
-            &psk_id.unwrap(),
-            &skS.unwrap(),
+            &or_empty(psk),
+            &or_empty(psk_id),
+            &or_empty(skS),
             randomness,
         ),
     }?;
@@ -990,16 +1000,16 @@ pub fn ReceiveExport(
 
     let ctx = match mode {
         Mode::mode_base => SetupBaseR(config, enc, skR, info),
-        Mode::mode_psk => SetupPSKR(config, enc, skR, info, &psk.unwrap(), &psk_id.unwrap()),
-        Mode::mode_auth => SetupAuthR(config, enc, skR, info, &pkS.unwrap()),
+        Mode::mode_psk => SetupPSKR(config, enc, skR, info, &or_empty(psk), &or_empty(psk_id)),
+        Mode::mode_auth => SetupAuthR(config, enc, skR, info, &or_empty(pkS)),
         Mode::mode_auth_psk => SetupAuthPSKR(
             config,
             enc,
             skR,
             info,
-            &psk.unwrap(),
-            &psk_id.unwrap(),
-            &pkS.unwrap(),
+            &or_empty(psk),
+            &or_empty(psk_id),
+            &or_empty(pkS),
         ),
     }?;
     Context_Export(config, &ctx, exporter_context, L)
