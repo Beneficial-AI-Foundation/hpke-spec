@@ -138,7 +138,7 @@ fn kem(config: HPKEConfig) -> KEM {
 
 type EncodedHpkePublicKey = ByteSeq;
 type ExporterSecret = ByteSeq;
-type SequenceCounter = u32;
+type SequenceCounter = u64;
 type Context = (Key, Nonce, SequenceCounter, ExporterSecret);
 type SenderContext = (EncodedHpkePublicKey, Context);
 
@@ -369,7 +369,7 @@ pub fn KeySchedule(
         Nh(kdf),
     )?;
 
-    ContextResult::Ok((key, base_nonce, 0u32, exporter_secret))
+    ContextResult::Ok((key, base_nonce, 0u64, exporter_secret))
 }
 
 /// ## Encryption to a Public Key - Sender
@@ -635,10 +635,10 @@ pub fn SetupAuthPSKR(
 ///   return xor(self.base_nonce, seq_bytes)
 /// ```
 pub fn ComputeNonce(aead_id: AEAD, base_nonce: &Nonce, seq: SequenceCounter) -> ByteSeq {
-    let seq = U32_to_be_bytes(U32(seq));
+    let seq = U64_to_be_bytes(U64(seq));
     let Nn = Nn(aead_id);
     let mut seq_bytes = ByteSeq::new(Nn);
-    seq_bytes = seq_bytes.update_slice(Nn - 4, &seq, 0, 4);
+    seq_bytes = seq_bytes.update_slice(Nn - 8, &seq, 0, 8);
     base_nonce.clone() ^ seq_bytes
 }
 
@@ -752,11 +752,16 @@ pub fn ContextR_Open(
 ///     raise MessageLimitReachedError
 ///   self.seq += 1
 /// ```
+///
+/// The sequence number is a `u64`. It is shorter than the 12-byte nonce of
+/// AES-128-GCM, AES-256-GCM and ChaCha20Poly1305. RFC 9180, section 5.2,
+/// allows a shorter counter, and requires an error when it overflows. So the
+/// function also raises `MessageLimitReachedError` when `seq` is `2^64 - 1`.
 pub fn IncrementSeq(aead_id: AEAD, seq: SequenceCounter) -> Result<SequenceCounter, HpkeError> {
-    if seq as u128 >= (1u128 << (8 * Nn(aead_id))) - 1u128 {
+    if seq as u128 >= (1u128 << (8 * Nn(aead_id))) - 1u128 || seq == 0xFFFF_FFFF_FFFF_FFFFu64 {
         Result::<SequenceCounter, HpkeError>::Err(HpkeError::MessageLimitReachedError)
     } else {
-        Result::<SequenceCounter, HpkeError>::Ok(seq + 1u32)
+        Result::<SequenceCounter, HpkeError>::Ok(seq + 1u64)
     }
 }
 

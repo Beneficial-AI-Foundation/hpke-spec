@@ -113,7 +113,7 @@ fn setup_r(
     psk: Option<&ByteSeq>,
     psk_id: Option<&ByteSeq>,
     pk_sm: Option<&ByteSeq>,
-) -> (Seq<U8>, Seq<U8>, u32, Seq<U8>) {
+) -> (Seq<U8>, Seq<U8>, u64, Seq<U8>) {
     match mode {
         mode_base => SetupBaseR(config, &kat_enc, &sk_rm, &info),
         mode_psk => SetupPSKR(
@@ -153,7 +153,7 @@ fn setup_s(
     psk: Option<&ByteSeq>,
     psk_id: Option<&ByteSeq>,
     sk_sm: Option<&ByteSeq>,
-) -> (Seq<U8>, (Seq<U8>, Seq<U8>, u32, Seq<U8>)) {
+) -> (Seq<U8>, (Seq<U8>, Seq<U8>, u64, Seq<U8>)) {
     match mode {
         mode_base => SetupBaseS(config, pkR, info, ikm_e),
         mode_psk => SetupPSKS(config, pkR, &info, psk.unwrap(), psk_id.unwrap(), ikm_e),
