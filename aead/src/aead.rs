@@ -163,8 +163,18 @@ pub fn AeadOpen(
     ct: &ByteSeq,
 ) -> HpkeByteSeqResult {
     let algorithm = alg_for_aead(aead_id)?;
-    match aead_decrypt(&algorithm, key, nonce, ct, aad) {
-        CryptoResult::Ok(pt) => HpkeByteSeqResult::Ok(pt),
-        CryptoResult::Err(_) => HpkeByteSeqResult::Err(HpkeError::CryptoError),
+    if ct.len() < Nt(aead_id) {
+        // A ciphertext is Nt bytes longer than its plaintext (RFC 9180,
+        // section 5.2). On a shorter input, the AES-128-GCM and
+        // ChaCha20Poly1305 code of the crypto library computes
+        // `len - 16`. A debug build panics on the underflow. In a release
+        // build, the subtraction wraps to a length close to `usize::MAX`, and
+        // the allocation of that length aborts the process.
+        HpkeByteSeqResult::Err(HpkeError::OpenError)
+    } else {
+        match aead_decrypt(&algorithm, key, nonce, ct, aad) {
+            CryptoResult::Ok(pt) => HpkeByteSeqResult::Ok(pt),
+            CryptoResult::Err(_) => HpkeByteSeqResult::Err(HpkeError::CryptoError),
+        }
     }
 }

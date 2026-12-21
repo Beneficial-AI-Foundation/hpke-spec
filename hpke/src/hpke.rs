@@ -634,11 +634,22 @@ pub fn SetupAuthPSKR(
 ///   seq_bytes = I2OSP(seq, Nn)
 ///   return xor(self.base_nonce, seq_bytes)
 /// ```
+///
+/// The function requires a `base_nonce` of `Nn` bytes. If `Nn` is at least
+/// 8, it writes the 8 bytes of the `u64` sequence number, big-endian, into the
+/// last 8 bytes of an `Nn`-byte string of zeros, and XORs that string with
+/// `base_nonce`. For the export-only AEAD, `Nn` is 0, and the function
+/// returns the empty nonce. `AeadSeal` and `AeadOpen` then return
+/// `UnsupportedAlgorithm`, so [`ContextS_Seal`] and [`ContextR_Open`] fail
+/// with that error.
 pub fn ComputeNonce(aead_id: AEAD, base_nonce: &Nonce, seq: SequenceCounter) -> ByteSeq {
     let seq = U64_to_be_bytes(U64(seq));
     let Nn = Nn(aead_id);
     let mut seq_bytes = ByteSeq::new(Nn);
-    seq_bytes = seq_bytes.update_slice(Nn - 8, &seq, 0, 8);
+    if Nn >= 8 {
+        seq_bytes = seq_bytes.update_slice(Nn - 8, &seq, 0, 8);
+    }
+    // For the export-only AEAD, Nn = 0 and the nonce is empty.
     base_nonce.clone() ^ seq_bytes
 }
 

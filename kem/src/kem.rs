@@ -269,15 +269,21 @@ fn all_zero(x: &ByteSeq) -> bool {
 /// output is the all-zero value (RFC 9180, section 7.1.4). Both the sender
 /// and the recipient check.
 pub fn DH(alg: KEM, sk: &PrivateKey, pk: &PublicKey) -> Result<SharedSecret, HpkeError> {
-    match ecdh(&kem_to_named_group(alg), sk, pk) {
-        CryptoResult::Ok(secret) => {
-            if is_x_curve(alg) && all_zero(&secret) {
-                HpkeByteSeqResult::Err(HpkeError::ValidationError)
-            } else {
-                HpkeByteSeqResult::Ok(shared_secret_from_dh(alg, secret))
+    if is_x_curve(alg) && (sk.len() != Nsk(alg) || pk.len() != Npk(alg)) {
+        // RFC 9180, section 7.1: X25519 and X448 keys have exactly Nsk and
+        // Npk bytes. The crypto library panics on other lengths.
+        HpkeByteSeqResult::Err(HpkeError::ValidationError)
+    } else {
+        match ecdh(&kem_to_named_group(alg), sk, pk) {
+            CryptoResult::Ok(secret) => {
+                if is_x_curve(alg) && all_zero(&secret) {
+                    HpkeByteSeqResult::Err(HpkeError::ValidationError)
+                } else {
+                    HpkeByteSeqResult::Ok(shared_secret_from_dh(alg, secret))
+                }
             }
+            CryptoResult::Err(_) => HpkeByteSeqResult::Err(HpkeError::ValidationError),
         }
-        CryptoResult::Err(_) => HpkeByteSeqResult::Err(HpkeError::ValidationError),
     }
 }
 
@@ -327,6 +333,16 @@ fn nist_curve_from_uncompressed(alg: KEM, pk: &PublicKey) -> HpkeByteSeqResult {
     }
 }
 
+/// For X25519 and X448, deserialization is the identity on byte strings of
+/// length `Npk` (RFC 9180, section 7.1.1). Other lengths are an error.
+fn x_curve_from_bytes(alg: KEM, enc: &ByteSeq) -> HpkeByteSeqResult {
+    if enc.len() == Npk(alg) {
+        HpkeByteSeqResult::Ok(enc.clone())
+    } else {
+        HpkeByteSeqResult::Err(HpkeError::DeserializeError)
+    }
+}
+
 /// Parse a byte string of length `Npk` to recover a
 /// public key. This function can raise a `DeserializeError` error upon `pkXm`
 /// deserialization failure.
@@ -335,8 +351,8 @@ pub fn DeserializePublicKey(alg: KEM, enc: &ByteSeq) -> HpkeByteSeqResult {
         KEM::DHKEM_P256_HKDF_SHA256 => nist_curve_from_uncompressed(alg, enc),
         KEM::DHKEM_P384_HKDF_SHA384 => nist_curve_from_uncompressed(alg, enc),
         KEM::DHKEM_P521_HKDF_SHA512 => nist_curve_from_uncompressed(alg, enc),
-        KEM::DHKEM_X25519_HKDF_SHA256 => HpkeByteSeqResult::Ok(enc.clone()),
-        KEM::DHKEM_X448_HKDF_SHA512 => HpkeByteSeqResult::Ok(enc.clone()),
+        KEM::DHKEM_X25519_HKDF_SHA256 => x_curve_from_bytes(alg, enc),
+        KEM::DHKEM_X448_HKDF_SHA512 => x_curve_from_bytes(alg, enc),
     }
 }
 
