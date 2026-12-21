@@ -237,14 +237,46 @@ fn shared_secret_from_dh(alg: KEM, secret: ByteSeq) -> ByteSeq {
     }
 }
 
+/// Return `true` for the KEMs on X25519 and X448.
+fn is_x_curve(alg: KEM) -> bool {
+    match alg {
+        KEM::DHKEM_P256_HKDF_SHA256 => false,
+        KEM::DHKEM_P384_HKDF_SHA384 => false,
+        KEM::DHKEM_P521_HKDF_SHA512 => false,
+        KEM::DHKEM_X25519_HKDF_SHA256 => true,
+        KEM::DHKEM_X448_HKDF_SHA512 => true,
+    }
+}
+
+/// Return `true` if every byte of `x` is zero.
+fn all_zero(x: &ByteSeq) -> bool {
+    let mut zero = true;
+    for i in 0..x.len() {
+        if !x[i].equal(U8(0u8)) {
+            zero = false;
+        }
+    }
+    zero
+}
+
 /// Perform a non-interactive Diffie-Hellman exchange using the private key
 /// `skX` and public key `pkY` to produce a Diffie-Hellman shared
 /// secret of length `Ndh`. This function can raise a
 /// [`ValidationError`](`HpkeError::ValidationError`) as described in
 /// [validation](#validation-of-inputs-and-outputs).
+///
+/// For X25519 and X448, the function raises a `ValidationError` when the
+/// output is the all-zero value (RFC 9180, section 7.1.4). Both the sender
+/// and the recipient check.
 pub fn DH(alg: KEM, sk: &PrivateKey, pk: &PublicKey) -> Result<SharedSecret, HpkeError> {
     match ecdh(&kem_to_named_group(alg), sk, pk) {
-        CryptoResult::Ok(secret) => HpkeByteSeqResult::Ok(shared_secret_from_dh(alg, secret)),
+        CryptoResult::Ok(secret) => {
+            if is_x_curve(alg) && all_zero(&secret) {
+                HpkeByteSeqResult::Err(HpkeError::ValidationError)
+            } else {
+                HpkeByteSeqResult::Ok(shared_secret_from_dh(alg, secret))
+            }
+        }
         CryptoResult::Err(_) => HpkeByteSeqResult::Err(HpkeError::ValidationError),
     }
 }
