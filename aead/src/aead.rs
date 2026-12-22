@@ -6,12 +6,20 @@
 //!
 //! - [`Seal(key, nonce, aad, pt)`](`AeadSeal`): Encrypt and authenticate plaintext
 //! `pt` with associated data `aad` using symmetric key `key` and nonce
-//! `nonce`, yielding ciphertext and tag `ct`. This function
-//!  can raise a [`MessageLimitReachedError`](`HpkeError::MessageLimitReachedError`) upon failure.
+//! `nonce`, yielding ciphertext and tag `ct`. This function can raise an
+//! [`UnsupportedAlgorithm`](`HpkeError::UnsupportedAlgorithm`) or a
+//! [`CryptoError`](`HpkeError::CryptoError`) upon failure.
 //! - [`Open(key, nonce, aad, ct)`](`AeadOpen`): Decrypt ciphertext and tag `ct` using
 //! associated data `aad` with symmetric key `key` and nonce `nonce`,
 //! returning plaintext message `pt`. This function can raise an
-//! [`OpenError`](`HpkeError::OpenError`) or [`MessageLimitReachedError`](`HpkeError::MessageLimitReachedError`) upon failure.
+//! [`UnsupportedAlgorithm`](`HpkeError::UnsupportedAlgorithm`), an
+//! [`OpenError`](`HpkeError::OpenError`) or a
+//! [`CryptoError`](`HpkeError::CryptoError`) upon failure.
+//!
+//! RFC 9180, section 4, says that `Seal` and `Open` can also raise a
+//! `MessageLimitReachedError`. In this specification, the AEAD functions do
+//! not hold a sequence number. `IncrementSeq` raises that error, and
+//! `ContextS_Seal` and `ContextR_Open` pass it on.
 //! - [`Nk`]: The length in bytes of a key for this algorithm.
 //! - [`Nn`]: The length in bytes of a nonce for this algorithm.
 //! - [`Nt`]: The length in bytes of the authentication tag for this algorithm.
@@ -136,7 +144,12 @@ fn alg_for_aead(aead_id: AEAD) -> AeadAlgResult {
 
 /// Encrypt and authenticate plaintext `pt` with associated data `aad` using
 /// symmetric key `key` and nonce `nonce`, yielding ciphertext and tag `ct`.
-/// This function can raise a [`MessageLimitReachedError`](`HpkeError::MessageLimitReachedError`) upon failure.
+///
+/// This function raises an
+/// [`UnsupportedAlgorithm`](`HpkeError::UnsupportedAlgorithm`) error for the
+/// export-only AEAD. It raises a [`CryptoError`](`HpkeError::CryptoError`)
+/// when the crypto library fails, for example for AES-256-GCM, which the
+/// crypto library does not implement.
 pub fn AeadSeal(
     aead_id: AEAD,
     key: &Key,
@@ -153,8 +166,14 @@ pub fn AeadSeal(
 
 /// Decrypt ciphertext and tag `ct` using
 /// associated data `aad` with symmetric key `key` and nonce `nonce`,
-/// returning plaintext message `pt`. This function can raise an
-/// [`OpenError`](`HpkeError::OpenError`) or [`MessageLimitReachedError`](`HpkeError::MessageLimitReachedError`) upon failure.
+/// returning plaintext message `pt`.
+///
+/// This function raises an
+/// [`UnsupportedAlgorithm`](`HpkeError::UnsupportedAlgorithm`) error for the
+/// export-only AEAD, and an [`OpenError`](`HpkeError::OpenError`) when `ct`
+/// is shorter than `Nt` bytes. It raises a
+/// [`CryptoError`](`HpkeError::CryptoError`) when the crypto library fails,
+/// including when the authentication tag does not verify.
 pub fn AeadOpen(
     aead_id: AEAD,
     key: &Key,
@@ -163,8 +182,18 @@ pub fn AeadOpen(
     ct: &ByteSeq,
 ) -> HpkeByteSeqResult {
     let algorithm = alg_for_aead(aead_id)?;
-    match aead_decrypt(&algorithm, key, nonce, ct, aad) {
-        CryptoResult::Ok(pt) => HpkeByteSeqResult::Ok(pt),
-        CryptoResult::Err(_) => HpkeByteSeqResult::Err(HpkeError::CryptoError),
+    if ct.len() < Nt(aead_id) {
+        // A ciphertext is Nt bytes longer than its plaintext (RFC 9180,
+        // section 5.2). On a shorter input, the AES-128-GCM and
+        // ChaCha20Poly1305 code of the crypto library computes
+        // `len - 16`. A debug build panics on the underflow. In a release
+        // build, the subtraction wraps to a length close to `usize::MAX`, and
+        // the allocation of that length aborts the process.
+        HpkeByteSeqResult::Err(HpkeError::OpenError)
+    } else {
+        match aead_decrypt(&algorithm, key, nonce, ct, aad) {
+            CryptoResult::Ok(pt) => HpkeByteSeqResult::Ok(pt),
+            CryptoResult::Err(_) => HpkeByteSeqResult::Err(HpkeError::CryptoError),
+        }
     }
 }

@@ -78,7 +78,10 @@ let aead_open
   match (alg_for_aead (aead_id_11)) with
   | Err x -> Err x
   | Ok  algorithm_16 : aead_algorithm_t ->
-    match aead_decrypt (algorithm_16) (key_12) (nonce_13) (ct_15) (aad_14) with
-    | Ok pt_17 -> Ok (pt_17)
-    | Err _ -> Err (CryptoError_hpke_error_t)
+    if ((seq_len (ct_15)) < (nt (aead_id_11))) then (
+      Err (OpenError_hpke_error_t)) else (
+      match aead_decrypt (algorithm_16) (key_12) (nonce_13) (ct_15) (
+        aad_14) with
+      | Ok pt_17 -> Ok (pt_17)
+      | Err _ -> Err (CryptoError_hpke_error_t))
 

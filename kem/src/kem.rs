@@ -237,15 +237,64 @@ fn shared_secret_from_dh(alg: KEM, secret: ByteSeq) -> ByteSeq {
     }
 }
 
+/// Return `true` for the KEMs on X25519 and X448.
+fn is_x_curve(alg: KEM) -> bool {
+    match alg {
+        KEM::DHKEM_P256_HKDF_SHA256 => false,
+        KEM::DHKEM_P384_HKDF_SHA384 => false,
+        KEM::DHKEM_P521_HKDF_SHA512 => false,
+        KEM::DHKEM_X25519_HKDF_SHA256 => true,
+        KEM::DHKEM_X448_HKDF_SHA512 => true,
+    }
+}
+
+/// Return `true` if every byte of `x` is zero.
+fn all_zero(x: &ByteSeq) -> bool {
+    let mut zero = true;
+    for i in 0..x.len() {
+        if !x[i].equal(U8(0u8)) {
+            zero = false;
+        }
+    }
+    zero
+}
+
 /// Perform a non-interactive Diffie-Hellman exchange using the private key
 /// `skX` and public key `pkY` to produce a Diffie-Hellman shared
 /// secret of length `Ndh`. This function can raise a
 /// [`ValidationError`](`HpkeError::ValidationError`) as described in
 /// [validation](#validation-of-inputs-and-outputs).
+///
+/// The function also raises a `ValidationError` in these cases:
+///
+/// - `sk` is not `Nsk` bytes long, for any KEM. `Nsk` is the length in bytes
+///   of an encoded private key (RFC 9180, section 7.1).
+/// - `pk` is not `Npk` bytes long, for X25519 and X448.
+/// - The output is the all-zero value, for X25519 and X448 (RFC 9180,
+///   section 7.1.4). Encap and Decap both call `DH`, so the sender and the
+///   recipient both check.
+///
+/// The crypto library has no X448 implementation. For X448, `ecdh` returns
+/// an error, so this function returns a `ValidationError` for every input.
 pub fn DH(alg: KEM, sk: &PrivateKey, pk: &PublicKey) -> Result<SharedSecret, HpkeError> {
-    match ecdh(&kem_to_named_group(alg), sk, pk) {
-        CryptoResult::Ok(secret) => HpkeByteSeqResult::Ok(shared_secret_from_dh(alg, secret)),
-        CryptoResult::Err(_) => HpkeByteSeqResult::Err(HpkeError::ValidationError),
+    if sk.len() != Nsk(alg) || (is_x_curve(alg) && pk.len() != Npk(alg)) {
+        // The crypto library does not check these lengths. Its X25519 code
+        // panics on a key longer than 32 bytes. On a shorter key, it panics
+        // in a debug build and pads the key with zero bytes in a release
+        // build. Its P-256 code accepts a shorter private key, for example
+        // an empty one, and panics on a key longer than 32 bytes.
+        HpkeByteSeqResult::Err(HpkeError::ValidationError)
+    } else {
+        match ecdh(&kem_to_named_group(alg), sk, pk) {
+            CryptoResult::Ok(secret) => {
+                if is_x_curve(alg) && all_zero(&secret) {
+                    HpkeByteSeqResult::Err(HpkeError::ValidationError)
+                } else {
+                    HpkeByteSeqResult::Ok(shared_secret_from_dh(alg, secret))
+                }
+            }
+            CryptoResult::Err(_) => HpkeByteSeqResult::Err(HpkeError::ValidationError),
+        }
     }
 }
 
@@ -295,6 +344,16 @@ fn nist_curve_from_uncompressed(alg: KEM, pk: &PublicKey) -> HpkeByteSeqResult {
     }
 }
 
+/// For X25519 and X448, deserialization is the identity on byte strings of
+/// length `Npk` (RFC 9180, section 7.1.1). Other lengths are an error.
+fn x_curve_from_bytes(alg: KEM, enc: &ByteSeq) -> HpkeByteSeqResult {
+    if enc.len() == Npk(alg) {
+        HpkeByteSeqResult::Ok(enc.clone())
+    } else {
+        HpkeByteSeqResult::Err(HpkeError::DeserializeError)
+    }
+}
+
 /// Parse a byte string of length `Npk` to recover a
 /// public key. This function can raise a `DeserializeError` error upon `pkXm`
 /// deserialization failure.
@@ -303,8 +362,8 @@ pub fn DeserializePublicKey(alg: KEM, enc: &ByteSeq) -> HpkeByteSeqResult {
         KEM::DHKEM_P256_HKDF_SHA256 => nist_curve_from_uncompressed(alg, enc),
         KEM::DHKEM_P384_HKDF_SHA384 => nist_curve_from_uncompressed(alg, enc),
         KEM::DHKEM_P521_HKDF_SHA512 => nist_curve_from_uncompressed(alg, enc),
-        KEM::DHKEM_X25519_HKDF_SHA256 => HpkeByteSeqResult::Ok(enc.clone()),
-        KEM::DHKEM_X448_HKDF_SHA512 => HpkeByteSeqResult::Ok(enc.clone()),
+        KEM::DHKEM_X25519_HKDF_SHA256 => x_curve_from_bytes(alg, enc),
+        KEM::DHKEM_X448_HKDF_SHA512 => x_curve_from_bytes(alg, enc),
     }
 }
 

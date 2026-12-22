@@ -194,325 +194,369 @@ let shared_secret_from_dh (alg_9 : kem_t) (secret_10 : byte_seq) : byte_seq =
   | DHKEM_X25519_HKDF_SHA256_kem_t -> secret_10
   | DHKEM_X448_HKDF_SHA512_kem_t -> secret_10
 
-let dh
-  (alg_11 : kem_t)
-  (sk_12 : private_key_t)
-  (pk_13 : public_key_t)
-  : (result shared_secret_t hpke_error_t) =
-  match ecdh (kem_to_named_group (alg_11)) (sk_12) (pk_13) with
-  | Ok secret_14 -> Ok (shared_secret_from_dh (alg_11) (secret_14))
-  | Err _ -> Err (ValidationError_hpke_error_t)
+let is_x_curve (alg_11 : kem_t) : bool =
+  match alg_11 with
+  | DHKEM_P256_HKDF_SHA256_kem_t -> false
+  | DHKEM_P384_HKDF_SHA384_kem_t -> false
+  | DHKEM_P521_HKDF_SHA512_kem_t -> false
+  | DHKEM_X25519_HKDF_SHA256_kem_t -> true
+  | DHKEM_X448_HKDF_SHA512_kem_t -> true
 
-let pk
+let all_zero (x_12 : byte_seq) : bool =
+  let zero_13 : bool =
+    true
+  in
+  let (zero_13) =
+    foldi (usize 0) (seq_len (x_12)) (fun i_14 (zero_13) ->
+      let (zero_13) =
+        if not (
+          uint8_equal (seq_index (x_12) (i_14)) (
+            secret (pub_u8 0x0))) then begin
+          let zero_13 =
+            false
+          in
+          (zero_13)
+        end else begin (zero_13)
+        end
+      in
+      (zero_13))
+    (zero_13)
+  in
+  zero_13
+
+let dh
   (alg_15 : kem_t)
   (sk_16 : private_key_t)
+  (pk_17 : public_key_t)
+  : (result shared_secret_t hpke_error_t) =
+  if (
+    ((seq_len (sk_16)) <> (nsk (alg_15))) || (
+      (is_x_curve (alg_15)) && ((seq_len (pk_17)) <> (npk (alg_15))))) then (
+    Err (ValidationError_hpke_error_t)) else (
+    match ecdh (kem_to_named_group (alg_15)) (sk_16) (pk_17) with
+    | Ok secret_18 -> if (
+      (is_x_curve (alg_15)) && (all_zero (secret_18))) then (
+      Err (ValidationError_hpke_error_t)) else (
+      Ok (shared_secret_from_dh (alg_15) (secret_18)))
+    | Err _ -> Err (ValidationError_hpke_error_t))
+
+let pk
+  (alg_19 : kem_t)
+  (sk_20 : private_key_t)
   : (result public_key_t hpke_error_t) =
-  match secret_to_public (kem_to_named_group (alg_15)) (sk_16) with
-  | Ok pk_17 -> Ok (pk_17)
+  match secret_to_public (kem_to_named_group (alg_19)) (sk_20) with
+  | Ok pk_21 -> Ok (pk_21)
   | Err _ -> Err (ValidationError_hpke_error_t)
 
-let nist_curve_to_uncompressed (pk_18 : public_key_t) : public_key_t =
-  let out_19 : seq uint8 =
+let nist_curve_to_uncompressed (pk_22 : public_key_t) : public_key_t =
+  let out_23 : seq uint8 =
     seq_new_ (secret (pub_u8 0x0)) (usize 1)
   in
-  let out_19 =
-    seq_upd out_19 (usize 0) (secret (pub_u8 0x4))
+  let out_23 =
+    seq_upd out_23 (usize 0) (secret (pub_u8 0x4))
   in
-  seq_concat (out_19) (pk_18)
+  seq_concat (out_23) (pk_22)
 
 let serialize_public_key
-  (alg_20 : kem_t)
-  (pk_21 : public_key_t)
+  (alg_24 : kem_t)
+  (pk_25 : public_key_t)
   : public_key_t =
-  match alg_20 with
-  | DHKEM_P256_HKDF_SHA256_kem_t -> nist_curve_to_uncompressed (pk_21)
-  | DHKEM_P384_HKDF_SHA384_kem_t -> nist_curve_to_uncompressed (pk_21)
-  | DHKEM_P521_HKDF_SHA512_kem_t -> nist_curve_to_uncompressed (pk_21)
-  | DHKEM_X25519_HKDF_SHA256_kem_t -> seq_clone (pk_21)
-  | DHKEM_X448_HKDF_SHA512_kem_t -> seq_clone (pk_21)
+  match alg_24 with
+  | DHKEM_P256_HKDF_SHA256_kem_t -> nist_curve_to_uncompressed (pk_25)
+  | DHKEM_P384_HKDF_SHA384_kem_t -> nist_curve_to_uncompressed (pk_25)
+  | DHKEM_P521_HKDF_SHA512_kem_t -> nist_curve_to_uncompressed (pk_25)
+  | DHKEM_X25519_HKDF_SHA256_kem_t -> seq_clone (pk_25)
+  | DHKEM_X448_HKDF_SHA512_kem_t -> seq_clone (pk_25)
 
 let nist_curve_from_uncompressed
-  (alg_22 : kem_t)
-  (pk_23 : public_key_t)
+  (alg_26 : kem_t)
+  (pk_27 : public_key_t)
   : hpke_byte_seq_result_t =
-  match parse_public_key (kem_to_named_group (alg_22)) (pk_23) with
-  | Ok pk_24 -> Ok (pk_24)
+  match parse_public_key (kem_to_named_group (alg_26)) (pk_27) with
+  | Ok pk_28 -> Ok (pk_28)
   | Err _ -> Err (DeserializeError_hpke_error_t)
 
-let deserialize_public_key
-  (alg_25 : kem_t)
-  (enc_26 : byte_seq)
+let x_curve_from_bytes
+  (alg_29 : kem_t)
+  (enc_30 : byte_seq)
   : hpke_byte_seq_result_t =
-  match alg_25 with
-  | DHKEM_P256_HKDF_SHA256_kem_t -> nist_curve_from_uncompressed (alg_25) (
-    enc_26)
-  | DHKEM_P384_HKDF_SHA384_kem_t -> nist_curve_from_uncompressed (alg_25) (
-    enc_26)
-  | DHKEM_P521_HKDF_SHA512_kem_t -> nist_curve_from_uncompressed (alg_25) (
-    enc_26)
-  | DHKEM_X25519_HKDF_SHA256_kem_t -> Ok (seq_clone (enc_26))
-  | DHKEM_X448_HKDF_SHA512_kem_t -> Ok (seq_clone (enc_26))
+  if ((seq_len (enc_30)) = (npk (alg_29))) then (Ok (seq_clone (enc_30))) else (
+    Err (DeserializeError_hpke_error_t))
+
+let deserialize_public_key
+  (alg_31 : kem_t)
+  (enc_32 : byte_seq)
+  : hpke_byte_seq_result_t =
+  match alg_31 with
+  | DHKEM_P256_HKDF_SHA256_kem_t -> nist_curve_from_uncompressed (alg_31) (
+    enc_32)
+  | DHKEM_P384_HKDF_SHA384_kem_t -> nist_curve_from_uncompressed (alg_31) (
+    enc_32)
+  | DHKEM_P521_HKDF_SHA512_kem_t -> nist_curve_from_uncompressed (alg_31) (
+    enc_32)
+  | DHKEM_X25519_HKDF_SHA256_kem_t -> x_curve_from_bytes (alg_31) (enc_32)
+  | DHKEM_X448_HKDF_SHA512_kem_t -> x_curve_from_bytes (alg_31) (enc_32)
 
 let extract_and_expand
-  (alg_27 : kem_t)
-  (suite_id_28 : byte_seq)
-  (dh_29 : shared_secret_t)
-  (kem_context_30 : byte_seq)
+  (alg_33 : kem_t)
+  (suite_id_34 : byte_seq)
+  (dh_35 : shared_secret_t)
+  (kem_context_36 : byte_seq)
   : hpke_byte_seq_result_t =
-  let kdf_31 : kdf_t =
-    kdf_for_kem (alg_27)
+  let kdf_37 : kdf_t =
+    kdf_for_kem (alg_33)
   in
   match (
-    labeled_extract (kdf_31) (suite_id_28) (empty ()) (eae_prk_label ()) (
-      dh_29)) with
+    labeled_extract (kdf_37) (suite_id_34) (empty ()) (eae_prk_label ()) (
+      dh_35)) with
   | Err x -> Err x
-  | Ok  eae_prk_32 : seq uint8 ->
-    labeled_expand (kdf_31) (suite_id_28) (eae_prk_32) (
-      shared_secret_label ()) (kem_context_30) (nsecret (alg_27))
+  | Ok  eae_prk_38 : seq uint8 ->
+    labeled_expand (kdf_37) (suite_id_34) (eae_prk_38) (
+      shared_secret_label ()) (kem_context_36) (nsecret (alg_33))
 
-let iint2_osp (counter_33 : uint_size) : byte_seq =
-  let bytes_34 : seq uint8 =
+let iint2_osp (counter_39 : uint_size) : byte_seq =
+  let bytes_40 : seq uint8 =
     seq_new_ (secret (pub_u8 0x0)) (usize 1)
   in
-  let bytes_34 =
-    seq_upd bytes_34 (usize 0) (secret (pub_u8 (counter_33)))
+  let bytes_40 =
+    seq_upd bytes_40 (usize 0) (secret (pub_u8 (counter_39)))
   in
-  bytes_34
+  bytes_40
 
 let derive_key_pair_x
-  (alg_35 : kem_t)
-  (ikm_36 : input_key_material_t)
+  (alg_41 : kem_t)
+  (ikm_42 : input_key_material_t)
   : (result key_pair_t hpke_error_t) =
-  let suite_id_37 : seq uint8 =
-    suite_id (alg_35)
+  let suite_id_43 : seq uint8 =
+    suite_id (alg_41)
   in
-  let kdf_38 : kdf_t =
-    kdf_for_kem (alg_35)
+  let kdf_44 : kdf_t =
+    kdf_for_kem (alg_41)
   in
   match (
-    labeled_extract (kdf_38) (suite_id_37) (empty ()) (dkp_prk_label ()) (
-      ikm_36)) with
+    labeled_extract (kdf_44) (suite_id_43) (empty ()) (dkp_prk_label ()) (
+      ikm_42)) with
   | Err x -> Err x
-  | Ok  dkp_prk_39 : seq uint8 ->
+  | Ok  dkp_prk_45 : seq uint8 ->
     match (
-      labeled_expand (kdf_38) (suite_id_37) (dkp_prk_39) (sk_label ()) (
-        empty ()) (nsk (alg_35))) with
+      labeled_expand (kdf_44) (suite_id_43) (dkp_prk_45) (sk_label ()) (
+        empty ()) (nsk (alg_41))) with
     | Err x -> Err x
-    | Ok  sk_40 : seq uint8 ->
-      match secret_to_public (kem_to_named_group (alg_35)) (sk_40) with
-      | Ok pk_41 -> Ok ((sk_40, seq_from_seq (pk_41)))
+    | Ok  sk_46 : seq uint8 ->
+      match secret_to_public (kem_to_named_group (alg_41)) (sk_46) with
+      | Ok pk_47 -> Ok ((sk_46, seq_from_seq (pk_47)))
       | Err _ -> Err (CryptoError_hpke_error_t)
 
 let derive_key_pair
-  (alg_42 : kem_t)
-  (ikm_43 : input_key_material_t)
+  (alg_48 : kem_t)
+  (ikm_49 : input_key_material_t)
   : (result key_pair_t hpke_error_t) =
-  let suite_id_44 : seq uint8 =
-    suite_id (alg_42)
+  let suite_id_50 : seq uint8 =
+    suite_id (alg_48)
   in
-  let kdf_45 : kdf_t =
-    kdf_for_kem (alg_42)
+  let kdf_51 : kdf_t =
+    kdf_for_kem (alg_48)
   in
   match (
-    labeled_extract (kdf_45) (suite_id_44) (empty ()) (dkp_prk_label ()) (
-      ikm_43)) with
+    labeled_extract (kdf_51) (suite_id_50) (empty ()) (dkp_prk_label ()) (
+      ikm_49)) with
   | Err x -> Err x
-  | Ok  dkp_prk_46 : seq uint8 ->
-    let named_group_47 : named_group_t =
-      kem_to_named_group (alg_42)
+  | Ok  dkp_prk_52 : seq uint8 ->
+    let named_group_53 : named_group_t =
+      kem_to_named_group (alg_48)
     in
-    let sk_48 : seq uint8 =
+    let sk_54 : seq uint8 =
       seq_new_ (secret (pub_u8 0x0)) (usize 0)
     in
     match (
-      if ((alg_42) = (DHKEM_X25519_HKDF_SHA256_kem_t)) || (
-        (alg_42) = (DHKEM_X448_HKDF_SHA512_kem_t)) then begin
+      if ((alg_48) = (DHKEM_X25519_HKDF_SHA256_kem_t)) || (
+        (alg_48) = (DHKEM_X448_HKDF_SHA512_kem_t)) then begin
         match (
-          labeled_expand (kdf_45) (suite_id_44) (dkp_prk_46) (sk_label ()) (
+          labeled_expand (kdf_51) (suite_id_50) (dkp_prk_52) (sk_label ()) (
             empty ()) (usize 32)) with
         | Err x -> Err x
-        | Ok  sk_48 ->
-          Ok ((sk_48))
+        | Ok  sk_54 ->
+          Ok ((sk_54))
       end else begin
-        let bitmask_49 : uint8 =
+        let bitmask_55 : uint8 =
           secret (pub_u8 0xff)
         in
-        let (bitmask_49) =
-          if (alg_42) = (DHKEM_P521_HKDF_SHA512_kem_t) then begin
-            let bitmask_49 =
+        let (bitmask_55) =
+          if (alg_48) = (DHKEM_P521_HKDF_SHA512_kem_t) then begin
+            let bitmask_55 =
               secret (pub_u8 0x1)
             in
-            (bitmask_49)
-          end else begin (bitmask_49)
+            (bitmask_55)
+          end else begin (bitmask_55)
           end
         in
         match (
-          foldi_result (usize 0) (usize 256) (fun counter_50 (sk_48) ->
+          foldi_result (usize 0) (usize 256) (fun counter_56 (sk_54) ->
             match (
-              if (seq_len (sk_48)) = (usize 0) then begin
+              if (seq_len (sk_54)) = (usize 0) then begin
                 match (
-                  labeled_expand (kdf_45) (suite_id_44) (dkp_prk_46) (
-                    candidate_label ()) (iint2_osp (counter_50)) (
+                  labeled_expand (kdf_51) (suite_id_50) (dkp_prk_52) (
+                    candidate_label ()) (iint2_osp (counter_56)) (
                     usize 32)) with
                 | Err x -> Err x
-                | Ok  bytes_51 : seq uint8 ->
-                  let bytes_51 =
-                    seq_upd bytes_51 (usize 0) (
-                      (seq_index (bytes_51) (usize 0)) &. (bitmask_49))
+                | Ok  bytes_57 : seq uint8 ->
+                  let bytes_57 =
+                    seq_upd bytes_57 (usize 0) (
+                      (seq_index (bytes_57) (usize 0)) &. (bitmask_55))
                   in
-                  let (sk_48) =
-                    if valid_private_key (named_group_47) (bytes_51) then begin
-                      let sk_48 =
-                        bytes_51
+                  let (sk_54) =
+                    if valid_private_key (named_group_53) (bytes_57) then begin
+                      let sk_54 =
+                        bytes_57
                       in
-                      (sk_48)
-                    end else begin (sk_48)
+                      (sk_54)
+                    end else begin (sk_54)
                     end
                   in
-                  Ok ((sk_48))
-              end else begin Ok ((sk_48))
+                  Ok ((sk_54))
+              end else begin Ok ((sk_54))
               end) with
             | Err x -> Err x
-            | Ok  (sk_48) ->
-              Ok ((sk_48)))
-          (sk_48)) with
+            | Ok  (sk_54) ->
+              Ok ((sk_54)))
+          (sk_54)) with
         | Err x -> Err x
-        | Ok  (sk_48) ->
-          Ok ((sk_48))
+        | Ok  (sk_54) ->
+          Ok ((sk_54))
       end) with
     | Err x -> Err x
-    | Ok  (sk_48) ->
-      if ((seq_len (sk_48)) = (usize 0)) then (
+    | Ok  (sk_54) ->
+      if ((seq_len (sk_54)) = (usize 0)) then (
         Err (DeriveKeyPairError_hpke_error_t)) else (
-        match secret_to_public (named_group_47) (sk_48) with
-        | Ok pk_52 -> Ok ((sk_48, seq_from_seq (pk_52)))
+        match secret_to_public (named_group_53) (sk_54) with
+        | Ok pk_58 -> Ok ((sk_54, seq_from_seq (pk_58)))
         | Err _ -> Err (CryptoError_hpke_error_t))
 
 let generate_key_pair
-  (alg_53 : kem_t)
-  (randomness_54 : randomness_t)
+  (alg_59 : kem_t)
+  (randomness_60 : randomness_t)
   : (result key_pair_t hpke_error_t) =
-  derive_key_pair (alg_53) (randomness_54)
+  derive_key_pair (alg_59) (randomness_60)
 
 let encap
-  (alg_55 : kem_t)
-  (pk_r_56 : public_key_t)
-  (randomness_57 : randomness_t)
+  (alg_61 : kem_t)
+  (pk_r_62 : public_key_t)
+  (randomness_63 : randomness_t)
   : encap_result_t =
-  match (generate_key_pair (alg_55) (randomness_57)) with
+  match (generate_key_pair (alg_61) (randomness_63)) with
   | Err x -> Err x
-  | Ok  (sk_e_58, pk_e_59) : key_pair_t ->
-    match (dh (alg_55) (sk_e_58) (pk_r_56)) with
+  | Ok  (sk_e_64, pk_e_65) : key_pair_t ->
+    match (dh (alg_61) (sk_e_64) (pk_r_62)) with
     | Err x -> Err x
-    | Ok  dh_60 : shared_secret_t ->
-      let enc_61 : seq uint8 =
-        serialize_public_key (alg_55) (pk_e_59)
+    | Ok  dh_66 : shared_secret_t ->
+      let enc_67 : seq uint8 =
+        serialize_public_key (alg_61) (pk_e_65)
       in
-      let pk_rm_62 : seq uint8 =
-        serialize_public_key (alg_55) (pk_r_56)
+      let pk_rm_68 : seq uint8 =
+        serialize_public_key (alg_61) (pk_r_62)
       in
-      let kem_context_63 : seq uint8 =
-        seq_concat (enc_61) (pk_rm_62)
+      let kem_context_69 : seq uint8 =
+        seq_concat (enc_67) (pk_rm_68)
       in
       match (
-        extract_and_expand (alg_55) (suite_id (alg_55)) (dh_60) (
-          kem_context_63)) with
+        extract_and_expand (alg_61) (suite_id (alg_61)) (dh_66) (
+          kem_context_69)) with
       | Err x -> Err x
-      | Ok  shared_secret_64 : seq uint8 ->
-        Ok ((shared_secret_64, enc_61))
+      | Ok  shared_secret_70 : seq uint8 ->
+        Ok ((shared_secret_70, enc_67))
 
 let decap
-  (alg_65 : kem_t)
-  (enc_66 : byte_seq)
-  (sk_r_67 : private_key_t)
+  (alg_71 : kem_t)
+  (enc_72 : byte_seq)
+  (sk_r_73 : private_key_t)
   : (result shared_secret_t hpke_error_t) =
-  match (deserialize_public_key (alg_65) (enc_66)) with
+  match (deserialize_public_key (alg_71) (enc_72)) with
   | Err x -> Err x
-  | Ok  pk_e_68 : seq uint8 ->
-    match (dh (alg_65) (sk_r_67) (pk_e_68)) with
+  | Ok  pk_e_74 : seq uint8 ->
+    match (dh (alg_71) (sk_r_73) (pk_e_74)) with
     | Err x -> Err x
-    | Ok  dh_69 : shared_secret_t ->
-      match (pk (alg_65) (sk_r_67)) with
+    | Ok  dh_75 : shared_secret_t ->
+      match (pk (alg_71) (sk_r_73)) with
       | Err x -> Err x
-      | Ok  pk_r_70 : public_key_t ->
-        let pk_rm_71 : seq uint8 =
-          serialize_public_key (alg_65) (pk_r_70)
+      | Ok  pk_r_76 : public_key_t ->
+        let pk_rm_77 : seq uint8 =
+          serialize_public_key (alg_71) (pk_r_76)
         in
-        let kem_context_72 : seq uint8 =
-          seq_concat (enc_66) (pk_rm_71)
+        let kem_context_78 : seq uint8 =
+          seq_concat (enc_72) (pk_rm_77)
         in
-        extract_and_expand (alg_65) (suite_id (alg_65)) (dh_69) (kem_context_72)
+        extract_and_expand (alg_71) (suite_id (alg_71)) (dh_75) (kem_context_78)
 
 let auth_encap
-  (alg_73 : kem_t)
-  (pk_r_74 : public_key_t)
-  (sk_s_75 : private_key_t)
-  (randomness_76 : randomness_t)
+  (alg_79 : kem_t)
+  (pk_r_80 : public_key_t)
+  (sk_s_81 : private_key_t)
+  (randomness_82 : randomness_t)
   : encap_result_t =
-  match (generate_key_pair (alg_73) (randomness_76)) with
+  match (generate_key_pair (alg_79) (randomness_82)) with
   | Err x -> Err x
-  | Ok  (sk_e_77, pk_e_78) : key_pair_t ->
-    match (dh (alg_73) (sk_e_77) (pk_r_74)) with
+  | Ok  (sk_e_83, pk_e_84) : key_pair_t ->
+    match (dh (alg_79) (sk_e_83) (pk_r_80)) with
     | Err x -> Err x
-    | Ok  dh_e_79 : shared_secret_t ->
-      match (dh (alg_73) (sk_s_75) (pk_r_74)) with
+    | Ok  dh_e_85 : shared_secret_t ->
+      match (dh (alg_79) (sk_s_81) (pk_r_80)) with
       | Err x -> Err x
-      | Ok  dh_s_80 : shared_secret_t ->
-        let dh_81 : seq uint8 =
-          seq_concat_owned (dh_e_79) (dh_s_80)
+      | Ok  dh_s_86 : shared_secret_t ->
+        let dh_87 : seq uint8 =
+          seq_concat_owned (dh_e_85) (dh_s_86)
         in
-        let enc_82 : seq uint8 =
-          serialize_public_key (alg_73) (pk_e_78)
+        let enc_88 : seq uint8 =
+          serialize_public_key (alg_79) (pk_e_84)
         in
-        let pk_rm_83 : seq uint8 =
-          serialize_public_key (alg_73) (pk_r_74)
+        let pk_rm_89 : seq uint8 =
+          serialize_public_key (alg_79) (pk_r_80)
         in
-        match (pk (alg_73) (sk_s_75)) with
+        match (pk (alg_79) (sk_s_81)) with
         | Err x -> Err x
-        | Ok  pk_s_84 : public_key_t ->
-          let pk_sm_85 : seq uint8 =
-            serialize_public_key (alg_73) (pk_s_84)
+        | Ok  pk_s_90 : public_key_t ->
+          let pk_sm_91 : seq uint8 =
+            serialize_public_key (alg_79) (pk_s_90)
           in
-          let kem_context_86 : seq uint8 =
-            seq_concat_owned (seq_concat (enc_82) (pk_rm_83)) (pk_sm_85)
+          let kem_context_92 : seq uint8 =
+            seq_concat_owned (seq_concat (enc_88) (pk_rm_89)) (pk_sm_91)
           in
           match (
-            extract_and_expand (alg_73) (suite_id (alg_73)) (dh_81) (
-              kem_context_86)) with
+            extract_and_expand (alg_79) (suite_id (alg_79)) (dh_87) (
+              kem_context_92)) with
           | Err x -> Err x
-          | Ok  shared_secret_87 : seq uint8 ->
-            Ok ((shared_secret_87, enc_82))
+          | Ok  shared_secret_93 : seq uint8 ->
+            Ok ((shared_secret_93, enc_88))
 
 let auth_decap
-  (alg_88 : kem_t)
-  (enc_89 : byte_seq)
-  (sk_r_90 : private_key_t)
-  (pk_s_91 : public_key_t)
+  (alg_94 : kem_t)
+  (enc_95 : byte_seq)
+  (sk_r_96 : private_key_t)
+  (pk_s_97 : public_key_t)
   : (result shared_secret_t hpke_error_t) =
-  match (deserialize_public_key (alg_88) (enc_89)) with
+  match (deserialize_public_key (alg_94) (enc_95)) with
   | Err x -> Err x
-  | Ok  pk_e_92 : seq uint8 ->
-    match (dh (alg_88) (sk_r_90) (pk_e_92)) with
+  | Ok  pk_e_98 : seq uint8 ->
+    match (dh (alg_94) (sk_r_96) (pk_e_98)) with
     | Err x -> Err x
-    | Ok  dh_e_93 : shared_secret_t ->
-      match (dh (alg_88) (sk_r_90) (pk_s_91)) with
+    | Ok  dh_e_99 : shared_secret_t ->
+      match (dh (alg_94) (sk_r_96) (pk_s_97)) with
       | Err x -> Err x
-      | Ok  dh_s_94 : shared_secret_t ->
-        let dh_95 : seq uint8 =
-          seq_concat_owned (dh_e_93) (dh_s_94)
+      | Ok  dh_s_100 : shared_secret_t ->
+        let dh_101 : seq uint8 =
+          seq_concat_owned (dh_e_99) (dh_s_100)
         in
-        match (pk (alg_88) (sk_r_90)) with
+        match (pk (alg_94) (sk_r_96)) with
         | Err x -> Err x
-        | Ok  pk_r_96 : public_key_t ->
-          let pk_rm_97 : seq uint8 =
-            serialize_public_key (alg_88) (pk_r_96)
+        | Ok  pk_r_102 : public_key_t ->
+          let pk_rm_103 : seq uint8 =
+            serialize_public_key (alg_94) (pk_r_102)
           in
-          let pk_sm_98 : seq uint8 =
-            serialize_public_key (alg_88) (pk_s_91)
+          let pk_sm_104 : seq uint8 =
+            serialize_public_key (alg_94) (pk_s_97)
           in
-          let kem_context_99 : seq uint8 =
-            seq_concat_owned (seq_concat (enc_89) (pk_rm_97)) (pk_sm_98)
+          let kem_context_105 : seq uint8 =
+            seq_concat_owned (seq_concat (enc_95) (pk_rm_103)) (pk_sm_104)
           in
-          extract_and_expand (alg_88) (suite_id (alg_88)) (dh_95) (
-            kem_context_99)
+          extract_and_expand (alg_94) (suite_id (alg_94)) (dh_101) (
+            kem_context_105)
 

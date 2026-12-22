@@ -138,7 +138,7 @@ fn kem(config: HPKEConfig) -> KEM {
 
 type EncodedHpkePublicKey = ByteSeq;
 type ExporterSecret = ByteSeq;
-type SequenceCounter = u32;
+type SequenceCounter = u64;
 type Context = (Key, Nonce, SequenceCounter, ExporterSecret);
 type SenderContext = (EncodedHpkePublicKey, Context);
 
@@ -369,7 +369,7 @@ pub fn KeySchedule(
         Nh(kdf),
     )?;
 
-    ContextResult::Ok((key, base_nonce, 0u32, exporter_secret))
+    ContextResult::Ok((key, base_nonce, 0u64, exporter_secret))
 }
 
 /// ## Encryption to a Public Key - Sender
@@ -634,11 +634,22 @@ pub fn SetupAuthPSKR(
 ///   seq_bytes = I2OSP(seq, Nn)
 ///   return xor(self.base_nonce, seq_bytes)
 /// ```
+///
+/// The function requires a `base_nonce` of `Nn` bytes. If `Nn` is at least
+/// 8, it writes the 8 bytes of the `u64` sequence number, big-endian, into the
+/// last 8 bytes of an `Nn`-byte string of zeros, and XORs that string with
+/// `base_nonce`. For the export-only AEAD, `Nn` is 0, and the function
+/// returns the empty nonce. `AeadSeal` and `AeadOpen` then return
+/// `UnsupportedAlgorithm`, so [`ContextS_Seal`] and [`ContextR_Open`] fail
+/// with that error.
 pub fn ComputeNonce(aead_id: AEAD, base_nonce: &Nonce, seq: SequenceCounter) -> ByteSeq {
-    let seq = U32_to_be_bytes(U32(seq));
+    let seq = U64_to_be_bytes(U64(seq));
     let Nn = Nn(aead_id);
     let mut seq_bytes = ByteSeq::new(Nn);
-    seq_bytes = seq_bytes.update_slice(Nn - 4, &seq, 0, 4);
+    if Nn >= 8 {
+        seq_bytes = seq_bytes.update_slice(Nn - 8, &seq, 0, 8);
+    }
+    // For the export-only AEAD, Nn = 0 and the nonce is empty.
     base_nonce.clone() ^ seq_bytes
 }
 
@@ -752,11 +763,16 @@ pub fn ContextR_Open(
 ///     raise MessageLimitReachedError
 ///   self.seq += 1
 /// ```
+///
+/// The sequence number is a `u64`. It is shorter than the 12-byte nonce of
+/// AES-128-GCM, AES-256-GCM and ChaCha20Poly1305. RFC 9180, section 5.2,
+/// allows a shorter counter, and requires an error when it overflows. So the
+/// function also raises `MessageLimitReachedError` when `seq` is `2^64 - 1`.
 pub fn IncrementSeq(aead_id: AEAD, seq: SequenceCounter) -> Result<SequenceCounter, HpkeError> {
-    if seq as u128 >= (1u128 << (8 * Nn(aead_id))) - 1u128 {
+    if seq as u128 >= (1u128 << (8 * Nn(aead_id))) - 1u128 || seq == 0xFFFF_FFFF_FFFF_FFFFu64 {
         Result::<SequenceCounter, HpkeError>::Err(HpkeError::MessageLimitReachedError)
     } else {
-        Result::<SequenceCounter, HpkeError>::Ok(seq + 1u32)
+        Result::<SequenceCounter, HpkeError>::Ok(seq + 1u64)
     }
 }
 
@@ -808,6 +824,16 @@ pub fn Context_Export(
 
 // === Single-Shot API ===
 
+/// Return the byte string in `x`, or the empty byte string if `x` is `None`.
+/// The single-shot functions use it for the optional PSK, PSK id and sender
+/// key, so that a missing value reaches the checks of the setup functions.
+fn or_empty(x: Option<ByteSeq>) -> ByteSeq {
+    match x {
+        Option::<ByteSeq>::Some(v) => v,
+        Option::<ByteSeq>::None => ByteSeq::new(0),
+    }
+}
+
 /// ## Encryption
 ///
 /// In many cases, applications encrypt only a single message to a recipient's
@@ -844,18 +870,18 @@ pub fn HpkeSeal(
             config,
             pkR,
             info,
-            &psk.unwrap(),
-            &psk_id.unwrap(),
+            &or_empty(psk),
+            &or_empty(psk_id),
             randomness,
         ),
-        Mode::mode_auth => SetupAuthS(config, pkR, info, &skS.unwrap(), randomness),
+        Mode::mode_auth => SetupAuthS(config, pkR, info, &or_empty(skS), randomness),
         Mode::mode_auth_psk => SetupAuthPSKS(
             config,
             pkR,
             info,
-            &psk.unwrap(),
-            &psk_id.unwrap(),
-            &skS.unwrap(),
+            &or_empty(psk),
+            &or_empty(psk_id),
+            &or_empty(skS),
             randomness,
         ),
     }?;
@@ -889,16 +915,16 @@ pub fn HpkeOpen(
 
     let (key, nonce, _, _) = match mode {
         Mode::mode_base => SetupBaseR(config, enc, skR, info),
-        Mode::mode_psk => SetupPSKR(config, enc, skR, info, &psk.unwrap(), &psk_id.unwrap()),
-        Mode::mode_auth => SetupAuthR(config, enc, skR, info, &pkS.unwrap()),
+        Mode::mode_psk => SetupPSKR(config, enc, skR, info, &or_empty(psk), &or_empty(psk_id)),
+        Mode::mode_auth => SetupAuthR(config, enc, skR, info, &or_empty(pkS)),
         Mode::mode_auth_psk => SetupAuthPSKR(
             config,
             enc,
             skR,
             info,
-            &psk.unwrap(),
-            &psk_id.unwrap(),
-            &pkS.unwrap(),
+            &or_empty(psk),
+            &or_empty(psk_id),
+            &or_empty(pkS),
         ),
     }?;
 
@@ -932,18 +958,18 @@ pub fn SendExport(
             config,
             pkR,
             info,
-            &psk.unwrap(),
-            &psk_id.unwrap(),
+            &or_empty(psk),
+            &or_empty(psk_id),
             randomness,
         ),
-        Mode::mode_auth => SetupAuthS(config, pkR, info, &skS.unwrap(), randomness),
+        Mode::mode_auth => SetupAuthS(config, pkR, info, &or_empty(skS), randomness),
         Mode::mode_auth_psk => SetupAuthPSKS(
             config,
             pkR,
             info,
-            &psk.unwrap(),
-            &psk_id.unwrap(),
-            &skS.unwrap(),
+            &or_empty(psk),
+            &or_empty(psk_id),
+            &or_empty(skS),
             randomness,
         ),
     }?;
@@ -974,16 +1000,16 @@ pub fn ReceiveExport(
 
     let ctx = match mode {
         Mode::mode_base => SetupBaseR(config, enc, skR, info),
-        Mode::mode_psk => SetupPSKR(config, enc, skR, info, &psk.unwrap(), &psk_id.unwrap()),
-        Mode::mode_auth => SetupAuthR(config, enc, skR, info, &pkS.unwrap()),
+        Mode::mode_psk => SetupPSKR(config, enc, skR, info, &or_empty(psk), &or_empty(psk_id)),
+        Mode::mode_auth => SetupAuthR(config, enc, skR, info, &or_empty(pkS)),
         Mode::mode_auth_psk => SetupAuthPSKR(
             config,
             enc,
             skR,
             info,
-            &psk.unwrap(),
-            &psk_id.unwrap(),
-            &pkS.unwrap(),
+            &or_empty(psk),
+            &or_empty(psk_id),
+            &or_empty(pkS),
         ),
     }?;
     Context_Export(config, &ctx, exporter_context, L)
