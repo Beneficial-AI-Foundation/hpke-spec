@@ -864,7 +864,7 @@ pub fn HpkeSeal(
     randomness: Randomness,
 ) -> Result<HPKECiphertext, HpkeError> {
     let HPKEConfig(mode, _kem, _kdf, aead) = config;
-    let (enc, (key, nonce, _, _)) = match mode {
+    let (enc, context) = match mode {
         Mode::mode_base => SetupBaseS(config, pkR, info, randomness),
         Mode::mode_psk => SetupPSKS(
             config,
@@ -885,7 +885,7 @@ pub fn HpkeSeal(
             randomness,
         ),
     }?;
-    let ct = AeadSeal(aead, &key, &nonce, aad, ptxt)?;
+    let (ct, _) = ContextS_Seal(aead, context, aad, ptxt)?;
     Result::<HPKECiphertext, HpkeError>::Ok(HPKECiphertext(enc, ct))
 }
 
@@ -913,7 +913,7 @@ pub fn HpkeOpen(
     let HPKEConfig(mode, _kem, _kdf, aead) = config;
     let HPKECiphertext(enc, ct) = ctxt;
 
-    let (key, nonce, _, _) = match mode {
+    let context = match mode {
         Mode::mode_base => SetupBaseR(config, enc, skR, info),
         Mode::mode_psk => SetupPSKR(config, enc, skR, info, &or_empty(psk), &or_empty(psk_id)),
         Mode::mode_auth => SetupAuthR(config, enc, skR, info, &or_empty(pkS)),
@@ -928,7 +928,7 @@ pub fn HpkeOpen(
         ),
     }?;
 
-    let ptxt = AeadOpen(aead, &key, &nonce, aad, ct)?;
+    let (ptxt, _) = ContextR_Open(aead, context, aad, ct)?;
     HpkeByteSeqResult::Ok(ptxt)
 }
 
