@@ -564,111 +564,111 @@ let hpke_seal
       info_137) (or_empty (psk_140)) (or_empty (psk_id_141)) (
       or_empty (sk_s_142)) (randomness_143)) with
   | Err x -> Err x
-  | Ok  (enc_148, (key_149, nonce_150, _, _)) : sender_context_t ->
-    match (aead_seal (aead_147) (key_149) (nonce_150) (aad_138) (ptxt_139)) with
+  | Ok  (enc_148, context_149) : sender_context_t ->
+    match (context_s_seal (aead_147) (context_149) (aad_138) (ptxt_139)) with
     | Err x -> Err x
-    | Ok  ct_151 : seq uint8 ->
-      Ok (HPKECiphertext_hpke_ciphertext_t ((enc_148, ct_151)))
+    | Ok  (ct_150, _) : (ciphertext_t & context_t) ->
+      Ok (HPKECiphertext_hpke_ciphertext_t ((enc_148, ct_150)))
 
 let hpke_open
-  (config_152 : hpke_config_t)
-  (ctxt_153 : hpke_ciphertext_t)
-  (sk_r_154 : hpke_private_key_t)
-  (info_155 : info_t)
-  (aad_156 : additional_data_t)
-  (psk_157 : (option psk_t))
-  (psk_id_158 : (option psk_id_t))
-  (pk_s_159 : (option hpke_public_key_t))
+  (config_151 : hpke_config_t)
+  (ctxt_152 : hpke_ciphertext_t)
+  (sk_r_153 : hpke_private_key_t)
+  (info_154 : info_t)
+  (aad_155 : additional_data_t)
+  (psk_156 : (option psk_t))
+  (psk_id_157 : (option psk_id_t))
+  (pk_s_158 : (option hpke_public_key_t))
   : hpke_byte_seq_result_t =
   let HPKEConfig_hpke_config_t (
-      (mode_160, kem_161, kdf_162, aead_163)) : hpke_config_t =
-    config_152
+      (mode_159, kem_160, kdf_161, aead_162)) : hpke_config_t =
+    config_151
   in
-  let HPKECiphertext_hpke_ciphertext_t ((enc_164, ct_165)) : hpke_ciphertext_t =
-    ctxt_153
+  let HPKECiphertext_hpke_ciphertext_t ((enc_163, ct_164)) : hpke_ciphertext_t =
+    ctxt_152
   in
   match (
-    match mode_160 with
-    | Mode_base_mode_t -> setup_base_r (config_152) (enc_164) (sk_r_154) (
-      info_155)
-    | Mode_psk_mode_t -> setup_pskr (config_152) (enc_164) (sk_r_154) (
-      info_155) (or_empty (psk_157)) (or_empty (psk_id_158))
-    | Mode_auth_mode_t -> setup_auth_r (config_152) (enc_164) (sk_r_154) (
-      info_155) (or_empty (pk_s_159))
-    | Mode_auth_psk_mode_t -> setup_auth_pskr (config_152) (enc_164) (
-      sk_r_154) (info_155) (or_empty (psk_157)) (or_empty (psk_id_158)) (
-      or_empty (pk_s_159))) with
+    match mode_159 with
+    | Mode_base_mode_t -> setup_base_r (config_151) (enc_163) (sk_r_153) (
+      info_154)
+    | Mode_psk_mode_t -> setup_pskr (config_151) (enc_163) (sk_r_153) (
+      info_154) (or_empty (psk_156)) (or_empty (psk_id_157))
+    | Mode_auth_mode_t -> setup_auth_r (config_151) (enc_163) (sk_r_153) (
+      info_154) (or_empty (pk_s_158))
+    | Mode_auth_psk_mode_t -> setup_auth_pskr (config_151) (enc_163) (
+      sk_r_153) (info_154) (or_empty (psk_156)) (or_empty (psk_id_157)) (
+      or_empty (pk_s_158))) with
   | Err x -> Err x
-  | Ok  (key_166, nonce_167, _, _) : context_t ->
-    match (aead_open (aead_163) (key_166) (nonce_167) (aad_156) (ct_165)) with
+  | Ok  context_165 : context_t ->
+    match (context_r_open (aead_162) (context_165) (aad_155) (ct_164)) with
     | Err x -> Err x
-    | Ok  ptxt_168 : seq uint8 ->
-      Ok (ptxt_168)
+    | Ok  (ptxt_166, _) : (byte_seq & context_t) ->
+      Ok (ptxt_166)
 
 let send_export
-  (config_169 : hpke_config_t)
-  (pk_r_170 : hpke_public_key_t)
-  (info_171 : info_t)
-  (exporter_context_172 : byte_seq)
-  (l_173 : uint_size)
-  (psk_174 : (option psk_t))
-  (psk_id_175 : (option psk_id_t))
-  (sk_s_176 : (option hpke_private_key_t))
-  (randomness_177 : randomness_t)
+  (config_167 : hpke_config_t)
+  (pk_r_168 : hpke_public_key_t)
+  (info_169 : info_t)
+  (exporter_context_170 : byte_seq)
+  (l_171 : uint_size)
+  (psk_172 : (option psk_t))
+  (psk_id_173 : (option psk_id_t))
+  (sk_s_174 : (option hpke_private_key_t))
+  (randomness_175 : randomness_t)
   : (result hpke_ciphertext_t hpke_error_t) =
   let HPKEConfig_hpke_config_t (
-      (mode_178, kem_179, kdf_180, aead_181)) : hpke_config_t =
-    config_169
+      (mode_176, kem_177, kdf_178, aead_179)) : hpke_config_t =
+    config_167
   in
   match (
-    match mode_178 with
-    | Mode_base_mode_t -> setup_base_s (config_169) (pk_r_170) (info_171) (
-      randomness_177)
-    | Mode_psk_mode_t -> setup_psks (config_169) (pk_r_170) (info_171) (
-      or_empty (psk_174)) (or_empty (psk_id_175)) (randomness_177)
-    | Mode_auth_mode_t -> setup_auth_s (config_169) (pk_r_170) (info_171) (
-      or_empty (sk_s_176)) (randomness_177)
-    | Mode_auth_psk_mode_t -> setup_auth_psks (config_169) (pk_r_170) (
-      info_171) (or_empty (psk_174)) (or_empty (psk_id_175)) (
-      or_empty (sk_s_176)) (randomness_177)) with
+    match mode_176 with
+    | Mode_base_mode_t -> setup_base_s (config_167) (pk_r_168) (info_169) (
+      randomness_175)
+    | Mode_psk_mode_t -> setup_psks (config_167) (pk_r_168) (info_169) (
+      or_empty (psk_172)) (or_empty (psk_id_173)) (randomness_175)
+    | Mode_auth_mode_t -> setup_auth_s (config_167) (pk_r_168) (info_169) (
+      or_empty (sk_s_174)) (randomness_175)
+    | Mode_auth_psk_mode_t -> setup_auth_psks (config_167) (pk_r_168) (
+      info_169) (or_empty (psk_172)) (or_empty (psk_id_173)) (
+      or_empty (sk_s_174)) (randomness_175)) with
   | Err x -> Err x
-  | Ok  (enc_182, ctx_183) : sender_context_t ->
+  | Ok  (enc_180, ctx_181) : sender_context_t ->
     match (
-      context_export (config_169) (ctx_183) (exporter_context_172) (l_173)) with
+      context_export (config_167) (ctx_181) (exporter_context_170) (l_171)) with
     | Err x -> Err x
-    | Ok  exported_184 : seq uint8 ->
-      Ok (HPKECiphertext_hpke_ciphertext_t ((enc_182, exported_184)))
+    | Ok  exported_182 : seq uint8 ->
+      Ok (HPKECiphertext_hpke_ciphertext_t ((enc_180, exported_182)))
 
 let receive_export
-  (config_185 : hpke_config_t)
-  (ctxt_186 : hpke_ciphertext_t)
-  (sk_r_187 : hpke_private_key_t)
-  (info_188 : info_t)
-  (exporter_context_189 : byte_seq)
-  (l_190 : uint_size)
-  (psk_191 : (option psk_t))
-  (psk_id_192 : (option psk_id_t))
-  (pk_s_193 : (option hpke_public_key_t))
+  (config_183 : hpke_config_t)
+  (ctxt_184 : hpke_ciphertext_t)
+  (sk_r_185 : hpke_private_key_t)
+  (info_186 : info_t)
+  (exporter_context_187 : byte_seq)
+  (l_188 : uint_size)
+  (psk_189 : (option psk_t))
+  (psk_id_190 : (option psk_id_t))
+  (pk_s_191 : (option hpke_public_key_t))
   : hpke_byte_seq_result_t =
   let HPKEConfig_hpke_config_t (
-      (mode_194, kem_195, kdf_196, aead_197)) : hpke_config_t =
-    config_185
+      (mode_192, kem_193, kdf_194, aead_195)) : hpke_config_t =
+    config_183
   in
-  let HPKECiphertext_hpke_ciphertext_t ((enc_198, ct_199)) : hpke_ciphertext_t =
-    ctxt_186
+  let HPKECiphertext_hpke_ciphertext_t ((enc_196, ct_197)) : hpke_ciphertext_t =
+    ctxt_184
   in
   match (
-    match mode_194 with
-    | Mode_base_mode_t -> setup_base_r (config_185) (enc_198) (sk_r_187) (
-      info_188)
-    | Mode_psk_mode_t -> setup_pskr (config_185) (enc_198) (sk_r_187) (
-      info_188) (or_empty (psk_191)) (or_empty (psk_id_192))
-    | Mode_auth_mode_t -> setup_auth_r (config_185) (enc_198) (sk_r_187) (
-      info_188) (or_empty (pk_s_193))
-    | Mode_auth_psk_mode_t -> setup_auth_pskr (config_185) (enc_198) (
-      sk_r_187) (info_188) (or_empty (psk_191)) (or_empty (psk_id_192)) (
-      or_empty (pk_s_193))) with
+    match mode_192 with
+    | Mode_base_mode_t -> setup_base_r (config_183) (enc_196) (sk_r_185) (
+      info_186)
+    | Mode_psk_mode_t -> setup_pskr (config_183) (enc_196) (sk_r_185) (
+      info_186) (or_empty (psk_189)) (or_empty (psk_id_190))
+    | Mode_auth_mode_t -> setup_auth_r (config_183) (enc_196) (sk_r_185) (
+      info_186) (or_empty (pk_s_191))
+    | Mode_auth_psk_mode_t -> setup_auth_pskr (config_183) (enc_196) (
+      sk_r_185) (info_186) (or_empty (psk_189)) (or_empty (psk_id_190)) (
+      or_empty (pk_s_191))) with
   | Err x -> Err x
-  | Ok  ctx_200 : context_t ->
-    context_export (config_185) (ctx_200) (exporter_context_189) (l_190)
+  | Ok  ctx_198 : context_t ->
+    context_export (config_183) (ctx_198) (exporter_context_187) (l_188)
 
